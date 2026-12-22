@@ -12,6 +12,38 @@ from database import init_db, register_farmer, get_farmer, log_crop_check, get_a
 from disease_doctor import analyze_leaf_image
 from market_prices import evaluate_profit_ranking
 from farmer_extras import calculate_farm_budget, get_growth_stages, GOVT_SCHEMES
+EXTRA_GOVT_SCHEMES = [
+    {
+        "name": "PM-KUSUM Yojana (Solar Pump)",
+        "benefit": "Up to 60% subsidy (Central + State support) for installing solar agricultural pumps.",
+        "apply": "State Nodal Agency / pmkusum.mnre.gov.in",
+    },
+    {
+        "name": "Kisan Credit Card (KCC)",
+        "benefit": "Short-term crop loans with interest subvention for seeds, fertilizers, and farm inputs.",
+        "apply": "Local Bank / Cooperative Society / CSC",
+    },
+    {
+        "name": "Soil Health Card Scheme",
+        "benefit": "Soil nutrient testing and crop-wise fertilizer guidance to cut excess input costs.",
+        "apply": "soilhealth.dac.gov.in / Raitha Samparka Kendra",
+    },
+    {
+        "name": "SMAM (Farm Mechanization)",
+        "benefit": "Subsidies on power tillers, sprayers, harvesters, and Custom Hiring Centres.",
+        "apply": "State Agriculture Portal / District Agri Office",
+    },
+    {
+        "name": "e-NAM (National Agri Market)",
+        "benefit": "Online mandi trading for transparent price discovery and wider buyer reach.",
+        "apply": "enam.gov.in / APMC Mandi",
+    },
+    {
+        "name": "Agriculture Infrastructure Fund (AIF)",
+        "benefit": "Financing support and interest subvention for warehouses, cold chains, and grading.",
+        "apply": "agriinfra.dac.gov.in / Lending Bank",
+    },
+]
 
 init_db()
 model = joblib.load("crop_model.pkl")
