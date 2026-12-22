@@ -7,3 +7,5 @@ pillow
 gTTS
 requests
 python-pptx
+
+fpdf2

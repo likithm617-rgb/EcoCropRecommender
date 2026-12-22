@@ -847,5 +847,33 @@ with tab3:
 with tab4:
     st.subheader(t["sch_title"])
     st.write(t["sch_sub"])
-    schemes_df = pd.DataFrame(GOVT_SCHEMES[lang_choice])
+
+    base_rows = GOVT_SCHEMES.get(lang_choice, [])
+    base_df = pd.DataFrame(base_rows)
+
+    if not base_df.empty:
+        cols = list(base_df.columns)
+        c0 = cols[0]
+        c1 = cols[1] if len(cols) > 1 else "Benefit"
+        c2 = cols[2] if len(cols) > 2 else "Where to Apply"
+
+        extra_rows = [
+            {
+                c0: s["name"],
+                c1: s["benefit"],
+                c2: s["apply"],
+            }
+            for s in EXTRA_GOVT_SCHEMES
+        ]
+        schemes_df = pd.concat([base_df, pd.DataFrame(extra_rows)], ignore_index=True)
+    else:
+        schemes_df = pd.DataFrame([
+            {
+                "Scheme Name": s["name"],
+                "Benefit": s["benefit"],
+                "Where to Apply": s["apply"],
+            }
+            for s in EXTRA_GOVT_SCHEMES
+        ])
+
     st.dataframe(schemes_df, width="stretch", hide_index=True)
