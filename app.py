@@ -47,6 +47,31 @@ EXTRA_GOVT_SCHEMES = [
         "apply": "agriinfra.dac.gov.in / Lending Bank",
     },
 ]
+import os
+
+
+def _get_indic_font(lang: str) -> str | None:
+    font_map = {
+        "kn": [
+            "assets/fonts/NotoSansKannada-VariableFont_wdth,wght.ttf",
+            "assets/fonts/NotoSansKannada-Regular.ttf",
+            "fonts/NotoSansKannada-VariableFont_wdth,wght.ttf",
+            "fonts/NotoSansKannada-Regular.ttf",
+            "/usr/share/fonts/truetype/noto/NotoSansKannada-Regular.ttf",
+        ],
+        "hi": [
+            "assets/fonts/NotoSansDevanagari-VariableFont_wdth,wght.ttf",
+            "assets/fonts/NotoSansDevanagari-Regular.ttf",
+            "fonts/NotoSansDevanagari-VariableFont_wdth,wght.ttf",
+            "fonts/NotoSansDevanagari-Regular.ttf",
+            "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf",
+        ],
+    }
+    for path in font_map.get(lang, []):
+        if os.path.exists(path):
+            return path
+    return None
+
 
 
 def _ascii_pdf(val: object) -> str:
