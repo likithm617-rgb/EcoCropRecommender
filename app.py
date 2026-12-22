@@ -44,6 +44,44 @@ EXTRA_GOVT_SCHEMES = [
         "apply": "agriinfra.dac.gov.in / Lending Bank",
     },
 ]
+from fpdf import FPDF
+
+
+def build_farmer_slip_pdf(slip_text: str, farmer_name: str = "", village: str = "") -> bytes:
+    pdf = FPDF()
+    pdf.set_auto_page_break(auto=True, margin=15)
+    pdf.add_page()
+
+    pdf.set_font("Helvetica", "B", 15)
+    pdf.cell(
+        0,
+        10,
+        "Green Harvest - Farmer Advisory Slip",
+        new_x="LMARGIN",
+        new_y="NEXT",
+        align="C",
+    )
+
+    if farmer_name or village:
+        pdf.set_font("Helvetica", size=10)
+        meta = f"Farmer: {farmer_name}   |   Village: {village}".strip(" |")
+        pdf.cell(
+            0,
+            7,
+            meta.encode("latin-1", "replace").decode("latin-1"),
+            new_x="LMARGIN",
+            new_y="NEXT",
+            align="C",
+        )
+    pdf.ln(3)
+
+    pdf.set_font("Helvetica", size=10)
+    safe_text = slip_text.encode("latin-1", "replace").decode("latin-1")
+    for line in safe_text.splitlines():
+        pdf.multi_cell(0, 6, line)
+
+    out = pdf.output()
+    return bytes(out) if isinstance(out, (bytes, bytearray)) else out.encode("latin-1")
 
 init_db()
 model = joblib.load("crop_model.pkl")
@@ -649,16 +687,30 @@ tab1, tab2, tab3, tab4 = st.tabs([t["nav_crop"], t["nav_doctor"], t["nav_alarm"]
 # TAB 1: CROP, MARKET PRICE, ACREAGE BUDGET & CARE CALENDAR
 # ------------------------------------------------------------------------------
 with tab1:
-    input_mode = st.radio(t["mode_label"], options=["easy", "lab"], format_func=lambda x: t["mode_easy"] if x == "easy" else t["mode_lab"])
+    input_mode = st.radio(
+        t["mode_label"],
+        options=["easy", "lab"],
+        format_func=lambda x: t["mode_easy"] if x == "easy" else t["mode_lab"],
+    )
 
     if input_mode == "easy":
         c1, c2, c3 = st.columns([1.2, 1.2, 0.8])
         with c1:
-            soil_key = st.selectbox(t["soil_type"], options=list(t["soil_options"].keys()), format_func=lambda k: t["soil_options"][k])
+            soil_key = st.selectbox(
+                t["soil_type"],
+                options=list(t["soil_options"].keys()),
+                format_func=lambda k: t["soil_options"][k],
+            )
         with c2:
-            season_key = st.selectbox(t["season_type"], options=list(t["season_options"].keys()), format_func=lambda k: t["season_options"][k])
+            season_key = st.selectbox(
+                t["season_type"],
+                options=list(t["season_options"].keys()),
+                format_func=lambda k: t["season_options"][k],
+            )
         with c3:
-            farm_acres = st.number_input(t["acre_lbl"], min_value=0.5, max_value=100.0, value=2.0, step=0.5)
+            farm_acres = st.number_input(
+                t["acre_lbl"], min_value=0.5, max_value=100.0, value=2.0, step=0.5
+            )
 
         N = SOIL_PRESETS[soil_key]["N"]
         P = SOIL_PRESETS[soil_key]["P"]
@@ -684,14 +736,23 @@ with tab1:
             humidity = st.number_input(t["hum_label"], 0.0, 100.0, w_def["hum"])
         with col4:
             rainfall = st.number_input(t["rain_label"], 0.0, 400.0, w_def["rain"])
-            farm_acres = st.number_input(t["acre_lbl"], min_value=0.5, max_value=100.0, value=2.0, step=0.5)
+            farm_acres = st.number_input(
+                t["acre_lbl"], min_value=0.5, max_value=100.0, value=2.0, step=0.5
+            )
         soil_summary = f"{city_pick} | N:{N}, P:{P}, K:{K}, pH:{ph}, Rain:{rainfall}mm, {farm_acres} Ac"
 
     if st.button(t["btn_predict"], width="stretch"):
-        features = pd.DataFrame([[N, P, K, temp, humidity, ph, rainfall]], columns=["N", "P", "K", "temperature", "humidity", "ph", "rainfall"])
+        features = pd.DataFrame(
+            [[N, P, K, temp, humidity, ph, rainfall]],
+            columns=["N", "P", "K", "temperature", "humidity", "ph", "rainfall"],
+        )
         probs = model.predict_proba(features)[0]
         top5_idx = np.argsort(probs)[::-1][:5]
-        candidates = [(model.classes_[i], probs[i] * 100) for i in top5_idx if probs[i] * 100 >= 5.0]
+        candidates = [
+            (model.classes_[i], probs[i] * 100)
+            for i in top5_idx
+            if probs[i] * 100 >= 5.0
+        ]
         if len(candidates) < 3:
             candidates = [(model.classes_[i], probs[i] * 100) for i in top5_idx[:3]]
 
@@ -711,11 +772,16 @@ with tab1:
             soil_summary=soil_summary,
             recommended_crop=f"{best_crop_raw.capitalize()} (₹{winner['mandi_price']}/Q)",
             confidence=float(winner["soil_match"]),
-            eco_score=eco_data["sustainability_score"]
+            eco_score=eco_data["sustainability_score"],
         )
 
         st.divider()
-        show_banner(f"{t['result_header']} <u>{best_crop_local}</u>", bg="#E8F5E9", border="#2E7D32", text_color="#144D18")
+        show_banner(
+            f"{t['result_header']} <u>{best_crop_local}</u>",
+            bg="#E8F5E9",
+            border="#2E7D32",
+            text_color="#144D18",
+        )
 
         m1, m2, m3 = st.columns(3)
         m1.metric(t["conf"], f"{winner['soil_match']}%")
@@ -728,13 +794,36 @@ with tab1:
         p1.metric(t["mandi_lbl"], f"₹{winner['mandi_price']:,} / Q")
         p2.metric(t["msp_lbl"], f"₹{winner['msp_price']:,} / Q")
         p3.metric(t["inc_lbl"], f"₹{winner['est_income_acre']:,}")
-        show_banner(f"📢 {winner['sell_tip']}", bg="#FFF8E1", border="#F9A825", text_color="#5D4037")
+        show_banner(
+            f"📢 {winner['sell_tip']}",
+            bg="#FFF8E1",
+            border="#F9A825",
+            text_color="#5D4037",
+        )
 
         # Acreage Seed, Organic Compost & Net Profit Calculator
         b_titles = {
-            "en": (f"🧮 Your {farm_acres} Acre Farm Budget, Seed & Net Profit Plan", "🌱 Total Seeds Needed", "🪱 Organic Compost Bags", "💸 Est. Farming Cost", "🤑 Net Profit (In Hand)"),
-            "kn": (f"🧮 ನಿಮ್ಮ {farm_acres} ಎಕರೆ ಹೊಲದ ಬೀಜ, ಗೊಬ್ಬರ ಮತ್ತು ನಿವ್ವಳ ಲಾಭದ ಲೆಕ್ಕ", "🌱 ಬೇಕಾಗುವ ಒಟ್ಟು ಬೀಜ", "🪱 ಸಾವಯವ ಗೊಬ್ಬರ ಚೀಲ", "💸 ಅಂದಾಜು ಕೃಷಿ ಖರ್ಚು", "🤑 ನಿವ್ವಳ ಲಾಭ (ಕೈಗೆ ಸಿಗುವ ಹಣ)"),
-            "hi": (f"🧮 आपकी {farm_acres} एकड़ खेती के बीज, खाद और शुद्ध मुनाफे का हिसाब", "🌱 कुल बीज की जरूरत", "🪱 जैविक खाद के बोरे", "💸 अनुमानित खेती खर्च", "🤑 शुद्ध मुनाफा (हाथ में बचत)")
+            "en": (
+                f"🧮 Your {farm_acres} Acre Farm Budget, Seed & Net Profit Plan",
+                "🌱 Total Seeds Needed",
+                "🪱 Organic Compost Bags",
+                "💸 Est. Farming Cost",
+                "🤑 Net Profit (In Hand)",
+            ),
+            "kn": (
+                f"🧮 ನಿಮ್ಮ {farm_acres} ಎಕರೆ ಹೊಲದ ಬೀಜ, ಗೊಬ್ಬರ ಮತ್ತು ನಿವ್ವಳ ಲಾಭದ ಲೆಕ್ಕ",
+                "🌱 ಬೇಕಾಗುವ ಒಟ್ಟು ಬೀಜ",
+                "🪱 ಸಾವಯವ ಗೊಬ್ಬರ ಚೀಲ",
+                "💸 ಅಂದಾಜು ಕೃಷಿ ಖರ್ಚು",
+                "🤑 ನಿವ್ವಳ ಲಾಭ (ಕೈಗೆ ಸಿಗುವ ಹಣ)",
+            ),
+            "hi": (
+                f"🧮 आपकी {farm_acres} एकड़ खेती के बीज, खाद और शुद्ध मुनाफे का हिसाब",
+                "🌱 कुल बीज की जरूरत",
+                "🪱 जैविक खाद के बोरे",
+                "💸 अनुमानित खेती खर्च",
+                "🤑 शुद्ध मुनाफा (हाथ में बचत)",
+            ),
         }[lang_choice]
 
         st.subheader(b_titles[0])
@@ -746,17 +835,24 @@ with tab1:
 
         # Crop Profit Comparison Table
         st.markdown(f"**{t['alt_crops']}**")
-        comp_df = pd.DataFrame([{
-            t["tbl_cols"][0]: item["crop_local"],
-            t["tbl_cols"][1]: f"{item['soil_match']}%",
-            t["tbl_cols"][2]: f"₹{item['mandi_price']:,}",
-            t["tbl_cols"][3]: f"₹{item['msp_price']:,}",
-            t["tbl_cols"][4]: f"₹{item['est_income_acre']:,}"
-        } for item in profit_ranked])
+        comp_df = pd.DataFrame([
+            {
+                t["tbl_cols"][0]: item["crop_local"],
+                t["tbl_cols"][1]: f"{item['soil_match']}%",
+                t["tbl_cols"][2]: f"₹{item['mandi_price']:,}",
+                t["tbl_cols"][3]: f"₹{item['msp_price']:,}",
+                t["tbl_cols"][4]: f"₹{item['est_income_acre']:,}",
+            }
+            for item in profit_ranked
+        ])
         st.dataframe(comp_df, width="stretch", hide_index=True)
 
         # Voice Readout
-        speech_text = f"{t['result_header']} {best_crop_local}. {winner['sell_tip']}. {eco_data['water_tag']}. {eco_data['irrigation_tip']} {' '.join(eco_data['organic_fertilizers'])}"
+        speech_text = (
+            f"{t['result_header']} {best_crop_local}. {winner['sell_tip']}. "
+            f"{eco_data['water_tag']}. {eco_data['irrigation_tip']} "
+            f"{' '.join(eco_data['organic_fertilizers'])}"
+        )
         play_voice(speech_text, lang_choice, t["listen_btn"])
 
         # Organic Manure & Water-Saving Strategy
@@ -772,12 +868,18 @@ with tab1:
             st.write(f"- {eco_data['rotation']}")
 
         # Step-by-Step Crop Care Calendar
-        cal_title = {"en": f"📅 Step-by-Step Crop Care Calendar ({budget['duration']})", "kn": f"📅 ಹಂತ-ಹಂತದ ಬೆಳೆ ಆರೈಕೆ ವೇಳಾಪಟ್ಟಿ ({budget['duration']})", "hi": f"📅 फसल देखभाल कैलेंडर ({budget['duration']})"}[lang_choice]
+        cal_title = {
+            "en": f"📅 Step-by-Step Crop Care Calendar ({budget['duration']})",
+            "kn": f"📅 ಹಂತ-ಹಂತದ ಬೆಳೆ ಆರೈಕೆ ವೇಳಾಪಟ್ಟಿ ({budget['duration']})",
+            "hi": f"📅 फसल देखभाल कैलेंडर ({budget['duration']})",
+        }[lang_choice]
         st.subheader(cal_title)
-        stages_df = pd.DataFrame(get_growth_stages(best_crop_local, budget["duration"], lang=lang_choice))
+        stages_df = pd.DataFrame(
+            get_growth_stages(best_crop_local, budget["duration"], lang=lang_choice)
+        )
         st.dataframe(stages_df, width="stretch", hide_index=True)
 
-        # Downloadable Farmer Advisory Slip
+        # Downloadable Farmer Advisory Slip (PDF)
         slip_text = f"""====================================================
 GREEN HARVEST FARMER ADVISORY SLIP
 ====================================================
@@ -805,7 +907,22 @@ ORGANIC & WATER CARE:
 - {eco_data['rotation']}
 ====================================================
 """
-        st.download_button(label=t["dl_label"], data=slip_text.encode("utf-8"), file_name=f"{farmer_info['name']}_crop_advisory.txt", mime="text/plain")
+        pdf_bytes = build_farmer_slip_pdf(
+            slip_text,
+            farmer_name=farmer_info["name"],
+            village=farmer_info["village"],
+        )
+        safe_name = "".join(
+            ch if ch.isalnum() or ch in ("_", "-") else "_"
+            for ch in farmer_info["name"].strip()
+        ) or "farmer"
+        st.download_button(
+            label=t["dl_label"],
+            data=pdf_bytes,
+            file_name=f"{safe_name}_crop_advisory.pdf",
+            mime="application/pdf",
+            width="stretch",
+        )
 
 # ------------------------------------------------------------------------------
 # TAB 2: LEAF BACTERIA & INFECTION IDENTIFIER
