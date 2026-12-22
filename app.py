@@ -874,6 +874,11 @@ with tab1:
         eco_data = get_eco_recommendations(best_crop_raw, N, P, K, rainfall, lang=lang_choice)
         budget = calculate_farm_budget(best_crop_raw, farm_acres, winner["est_income_acre"])
 
+        # English-only data so the PDF slip stays clean regardless of UI language
+        profit_ranked_en = evaluate_profit_ranking(candidates, translate_crop, lang="en")
+        winner_en = profit_ranked_en[0]
+        eco_en = get_eco_recommendations(best_crop_raw, N, P, K, rainfall, lang="en")
+
         log_crop_check(
             farmer_name=farmer_info["name"],
             mobile=farmer_info["mobile"],
@@ -990,37 +995,28 @@ with tab1:
         )
         st.dataframe(stages_df, width="stretch", hide_index=True)
 
-        # Downloadable Farmer Advisory Slip (PDF)
+        # Downloadable Farmer Advisory Slip (Language-Independent PDF)
         slip_data = {
             "farmer_name": farmer_info["name"],
             "village": farmer_info["village"],
             "mobile": farmer_info["mobile"],
             "land_size": f"{farm_acres} Acres",
-            "crop_local": best_crop_local,
-            "crop_raw": best_crop_raw.upper(),
+            "crop_en": f"{winner_en['crop_local']} ({best_crop_raw.upper()})",
             "soil_match": winner["soil_match"],
             "eco_score": eco_data["sustainability_score"],
             "duration": budget["duration"],
             "mandi_price": f"Rs. {winner['mandi_price']:,} / Quintal",
             "msp_price": f"Rs. {winner['msp_price']:,} / Quintal",
-            "sell_tip": winner["sell_tip"],
+            "sell_tip_en": winner_en["sell_tip"],
             "seed_kg": f"{budget['seed_kg']} kg",
             "compost_bags": f"{budget['compost_bags']} bags",
             "total_cost": f"Rs. {budget['total_cost']:,}",
             "net_profit": f"Rs. {budget['net_profit']:,}",
-            "irrigation_tip": eco_data["irrigation_tip"],
-            "rotation": eco_data["rotation"],
+            "organic_en": eco_en["organic_fertilizers"],
+            "irrigation_en": eco_en["irrigation_tip"],
+            "rotation_en": eco_en["rotation"],
         }
-        slip_text = (
-            f"Farmer: {farmer_info['name']} | Village: {farmer_info['village']} | "
-            f"Crop: {best_crop_raw.upper()} | Net Profit: Rs. {budget['net_profit']:,}"
-        )
-        pdf_bytes = build_farmer_slip_pdf(
-            slip_text=slip_text,
-            farmer_name=farmer_info["name"],
-            village=farmer_info["village"],
-            slip_data=slip_data,
-        )
+        pdf_bytes = build_farmer_slip_pdf(slip_data)
         safe_name = "".join(
             ch if ch.isalnum() or ch in ("_", "-") else "_"
             for ch in farmer_info["name"].strip()
@@ -1032,6 +1028,7 @@ with tab1:
             mime="application/pdf",
             width="stretch",
         )
+
 # ------------------------------------------------------------------------------
 # TAB 2: LEAF BACTERIA & INFECTION IDENTIFIER
 # ------------------------------------------------------------------------------
