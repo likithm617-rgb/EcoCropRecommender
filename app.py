@@ -1,4 +1,5 @@
 ﻿import io
+import os
 import time
 import requests
 import streamlit as st
@@ -7,11 +8,13 @@ import pandas as pd
 import joblib
 from PIL import Image
 from gtts import gTTS
+from fpdf import FPDF
 from eco_advisor import get_eco_recommendations, translate_crop, SOIL_PRESETS, SEASON_PRESETS
 from database import init_db, register_farmer, get_farmer, log_crop_check, get_all_logs_df, get_all_farmers_df
 from disease_doctor import analyze_leaf_image
 from market_prices import evaluate_profit_ranking
 from farmer_extras import calculate_farm_budget, get_growth_stages, GOVT_SCHEMES
+
 EXTRA_GOVT_SCHEMES = [
     {
         "name": "PM-KUSUM Yojana (Solar Pump)",
@@ -44,163 +47,152 @@ EXTRA_GOVT_SCHEMES = [
         "apply": "agriinfra.dac.gov.in / Lending Bank",
     },
 ]
-import os
-from fpdf import FPDF
 
 
-def _find_unicode_font() -> str | None:
-    """Look for a bundled or system TTF font capable of Indic/Unicode scripts."""
-    candidates = [
-        "assets/fonts/NotoSansKannada-Regular.ttf",
-        "fonts/NotoSansKannada-Regular.ttf",
-        "NotoSansKannada-Regular.ttf",
-        "/usr/share/fonts/truetype/noto/NotoSansKannada-Regular.ttf",
-        "/usr/share/fonts/opentype/noto/NotoSansKannada-Regular.ttf",
-        "C:/Windows/Fonts/Nirmala.ttf",
-    ]
-    for path in candidates:
-        if os.path.exists(path):
-            return path
-    return None
+def _ascii_pdf(val: object) -> str:
+    text = str(val or "")
+    replacements = {
+        "₹": "Rs. ",
+        "—": "-",
+        "–": "-",
+        "•": "-",
+        "“": '"',
+        "”": '"',
+        "‘": "'",
+        "’": "'",
+    }
+    for src, dst in replacements.items():
+        text = text.replace(src, dst)
+    return text.encode("latin-1", "replace").decode("latin-1")
 
 
-def build_farmer_slip_pdf(
-    slip_text: str = "",
-    farmer_name: str = "",
-    village: str = "",
-    slip_data: dict | None = None,
-) -> bytes:
+def build_farmer_slip_pdf(slip_data: dict) -> bytes:
     pdf = FPDF(orientation="P", unit="mm", format="A4")
-    pdf.set_margins(14, 14, 14)
-    pdf.set_auto_page_break(auto=True, margin=14)
+    margin = 14
+    pdf.set_margins(margin, margin, margin)
+    pdf.set_auto_page_break(auto=True, margin=margin)
     pdf.add_page()
 
-    font_path = _find_unicode_font()
+    usable_w = pdf.w - 2 * margin
     font_family = "Helvetica"
-    if font_path:
-        try:
-            pdf.add_font("IndicFont", "", font_path)
-            pdf.add_font("IndicFont", "B", font_path)
-            font_family = "IndicFont"
-        except Exception:
-            font_family = "Helvetica"
 
-    def clean(val: str) -> str:
-        s = str(val or "")
-        if font_family == "IndicFont":
-            return s
-        return s.encode("latin-1", "replace").decode("latin-1")
-
-    # Header Banner
+    # Header Banner (properly inset inside margins)
+    banner_h = 22
     pdf.set_fill_color(27, 94, 32)
-    pdf.set_text_color(255, 255, 255)
-    pdf.rect(14, 14, pdf.epw, 22, style="F")
-    pdf.set_xy(16, 17)
-    pdf.set_font(font_family, "B", 15)
-    pdf.cell(pdf.epw - 4, 8, clean("GREEN HARVEST - FARMER ADVISORY SLIP"), new_x="LMARGIN", new_y="NEXT", align="C")
-    pdf.set_font(font_family, "", 9.5)
-    pdf.cell(pdf.epw - 4, 6, clean("Crop Recommendation  |  APMC Market Guidance  |  Budget & Care Plan"), new_x="LMARGIN", new_y="NEXT", align="C")
+    pdf.rect(margin, margin, usable_w, banner_h, style="F")
 
-    pdf.ln(5)
+    pdf.set_text_color(255, 255, 255)
+    pdf.set_xy(margin + 2, margin + 3)
+    pdf.set_font(font_family, "B", 14)
+    pdf.cell(usable_w - 4, 8, _ascii_pdf("GREEN HARVEST - FARMER ADVISORY SLIP"), align="C")
+
+    pdf.set_xy(margin + 2, margin + 12)
+    pdf.set_font(font_family, "", 9)
+    pdf.cell(
+        usable_w - 4,
+        6,
+        _ascii_pdf("Crop Recommendation  |  APMC Market Guidance  |  Budget & Care Plan"),
+        align="C",
+    )
+
+    pdf.set_y(margin + banner_h + 5)
     pdf.set_text_color(31, 58, 38)
 
-    data = slip_data or {}
-    meta_rows = [
-        ("Farmer Name", data.get("farmer_name", farmer_name)),
-        ("Village", data.get("village", village)),
-        ("Mobile", data.get("mobile", "")),
-        ("Land Size", data.get("land_size", "")),
-    ]
-
     # Farmer Details Card
+    card_y = pdf.get_y()
+    card_h = 22
     pdf.set_fill_color(232, 245, 233)
     pdf.set_draw_color(67, 160, 71)
-    card_y = pdf.get_y()
-    pdf.rect(14, card_y, pdf.epw, 24, style="DF")
-    col_w = pdf.epw / 2
-    for idx, (label, value) in enumerate(meta_rows):
-        r, c = divmod(idx, 2)
-        x = 18 + c * col_w
-        y = card_y + 4 + r * 10
+    pdf.rect(margin, card_y, usable_w, card_h, style="DF")
+
+    col_w = usable_w / 2
+    meta_items = [
+        (margin + 4, card_y + 4, "Farmer Name: ", slip_data.get("farmer_name", "")),
+        (margin + 4 + col_w, card_y + 4, "Village: ", slip_data.get("village", "")),
+        (margin + 4, card_y + 13, "Mobile: ", slip_data.get("mobile", "")),
+        (margin + 4 + col_w, card_y + 13, "Land Size: ", slip_data.get("land_size", "")),
+    ]
+    for x, y, lbl, val in meta_items:
         pdf.set_xy(x, y)
         pdf.set_font(font_family, "B", 9.5)
-        pdf.write(5, clean(f"{label}: "))
+        pdf.write(5, _ascii_pdf(lbl))
         pdf.set_font(font_family, "", 9.5)
-        pdf.write(5, clean(value))
+        pdf.write(5, _ascii_pdf(val))
 
-    pdf.set_y(card_y + 29)
+    pdf.set_y(card_y + card_h + 5)
 
-    if data:
-        # Highlighted Recommendation Strip
-        pdf.set_fill_color(255, 248, 225)
-        pdf.set_draw_color(249, 168, 37)
-        rec_y = pdf.get_y()
-        pdf.rect(14, rec_y, pdf.epw, 16, style="DF")
-        pdf.set_xy(18, rec_y + 4.5)
-        pdf.set_font(font_family, "B", 11)
-        pdf.cell(
-            pdf.epw - 8,
-            7,
-            clean(
-                f"Recommended Crop: {data.get('crop_local', '')} ({data.get('crop_raw', '')})   |   "
-                f"Match: {data.get('soil_match', '')}%   |   Eco Score: {data.get('eco_score', '')}/100"
-            ),
-        )
-        pdf.set_y(rec_y + 22)
+    # Highlighted Crop Recommendation Bar
+    rec_y = pdf.get_y()
+    rec_h = 13
+    pdf.set_fill_color(255, 248, 225)
+    pdf.set_draw_color(249, 168, 37)
+    pdf.rect(margin, rec_y, usable_w, rec_h, style="DF")
 
-        # Market & Budget Table
-        pdf.set_font(font_family, "B", 11)
-        pdf.set_text_color(27, 94, 32)
-        pdf.cell(pdf.epw, 7, clean("Market Price & Acreage Budget"), new_x="LMARGIN", new_y="NEXT")
+    pdf.set_xy(margin + 4, rec_y + 3)
+    pdf.set_font(font_family, "B", 10.5)
+    rec_line = (
+        f"Recommended Crop: {slip_data.get('crop_en', '')}   |   "
+        f"Soil Match: {slip_data.get('soil_match', '')}%   |   "
+        f"Eco Score: {slip_data.get('eco_score', '')}/100"
+    )
+    pdf.cell(usable_w - 8, 7, _ascii_pdf(rec_line))
+    pdf.set_y(rec_y + rec_h + 6)
 
-        table_rows = [
-            ("Crop Duration", data.get("duration", "")),
-            ("Current APMC Mandi Rate", data.get("mandi_price", "")),
-            ("Govt Support Price (MSP)", data.get("msp_price", "")),
-            ("Fair Selling Advice", data.get("sell_tip", "")),
-            ("Total Seeds Needed", data.get("seed_kg", "")),
-            ("Organic Compost Bags", data.get("compost_bags", "")),
-            ("Est. Cultivation Cost", data.get("total_cost", "")),
-            ("Est. Net Profit In Hand", data.get("net_profit", "")),
-        ]
+    # Market Price & Acreage Budget Table
+    pdf.set_font(font_family, "B", 11)
+    pdf.set_text_color(27, 94, 32)
+    pdf.cell(usable_w, 7, _ascii_pdf("Market Price & Acreage Budget"), new_x="LMARGIN", new_y="NEXT")
 
-        pdf.set_text_color(31, 58, 38)
-        pdf.set_draw_color(180, 210, 185)
-        for i, (k, v) in enumerate(table_rows):
-            fill = i % 2 == 0
-            if fill:
-                pdf.set_fill_color(248, 252, 248)
-            y_before = pdf.get_y()
-            pdf.set_font(font_family, "B", 9.5)
-            pdf.set_xy(14, y_before)
-            pdf.cell(62, 8, clean(k), border=1, fill=fill)
-            pdf.set_font(font_family, "", 9.5)
-            pdf.multi_cell(pdf.epw - 62, 8, clean(v), border=1, fill=fill, new_x="LMARGIN", new_y="NEXT")
+    rows = [
+        ("Crop Duration", slip_data.get("duration", "")),
+        ("Current APMC Mandi Rate", slip_data.get("mandi_price", "")),
+        ("Govt Support Price (MSP)", slip_data.get("msp_price", "")),
+        ("Fair Selling Advice", slip_data.get("sell_tip_en", "")),
+        ("Total Seeds Needed", slip_data.get("seed_kg", "")),
+        ("Organic Compost Bags", slip_data.get("compost_bags", "")),
+        ("Est. Cultivation Cost", slip_data.get("total_cost", "")),
+        ("Est. Net Profit In Hand", slip_data.get("net_profit", "")),
+    ]
 
-        pdf.ln(5)
+    key_w = 58
+    val_w = usable_w - key_w
+    pdf.set_text_color(31, 58, 38)
+    pdf.set_draw_color(180, 210, 185)
 
-        # Organic & Water Care
-        pdf.set_font(font_family, "B", 11)
-        pdf.set_text_color(27, 94, 32)
-        pdf.cell(pdf.epw, 7, clean("Organic & Water Care"), new_x="LMARGIN", new_y="NEXT")
-        pdf.set_text_color(31, 58, 38)
+    for idx, (label, value) in enumerate(rows):
+        fill = idx % 2 == 0
+        if fill:
+            pdf.set_fill_color(248, 252, 248)
+        y_start = pdf.get_y()
+        pdf.set_font(font_family, "B", 9.5)
+        pdf.set_xy(margin, y_start)
+        pdf.cell(key_w, 8, _ascii_pdf(label), border=1, fill=fill)
+
         pdf.set_font(font_family, "", 9.5)
-        for tip in (data.get("irrigation_tip", ""), data.get("rotation", "")):
-            if tip:
-                pdf.set_x(16)
-                pdf.multi_cell(pdf.epw - 4, 6, clean(f"• {tip}"), new_x="LMARGIN", new_y="NEXT")
-    else:
-        # Fallback if only plain text is passed
-        pdf.set_font(font_family, "", 9.5)
-        for raw_line in slip_text.splitlines():
-            stripped = raw_line.strip()
-            if not stripped or set(stripped) <= {"=", "-"}:
-                continue
-            pdf.set_x(14)
-            pdf.multi_cell(pdf.epw, 6, clean(stripped), new_x="LMARGIN", new_y="NEXT")
+        pdf.set_xy(margin + key_w, y_start)
+        pdf.multi_cell(val_w, 8, _ascii_pdf(value), border=1, fill=fill, new_x="LMARGIN", new_y="NEXT")
+
+    pdf.ln(5)
+
+    # Organic Fertilizers & Water Care
+    pdf.set_font(font_family, "B", 11)
+    pdf.set_text_color(27, 94, 32)
+    pdf.cell(usable_w, 7, _ascii_pdf("Organic Fertilizers & Water Care"), new_x="LMARGIN", new_y="NEXT")
+
+    pdf.set_text_color(31, 58, 38)
+    pdf.set_font(font_family, "", 9.5)
+    for org in slip_data.get("organic_en", []):
+        pdf.set_x(margin + 2)
+        pdf.multi_cell(usable_w - 2, 6, _ascii_pdf(f"- {org}"), new_x="LMARGIN", new_y="NEXT")
+
+    for tip in (slip_data.get("irrigation_en", ""), slip_data.get("rotation_en", "")):
+        if tip:
+            pdf.set_x(margin + 2)
+            pdf.multi_cell(usable_w - 2, 6, _ascii_pdf(f"- {tip}"), new_x="LMARGIN", new_y="NEXT")
 
     out = pdf.output()
     return bytes(out) if isinstance(out, (bytes, bytearray)) else out.encode("latin-1")
+
 
 init_db()
 model = joblib.load("crop_model.pkl")
