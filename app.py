@@ -49,12 +49,14 @@ from fpdf import FPDF
 
 def build_farmer_slip_pdf(slip_text: str, farmer_name: str = "", village: str = "") -> bytes:
     pdf = FPDF()
+    pdf.set_margins(15, 15, 15)
     pdf.set_auto_page_break(auto=True, margin=15)
     pdf.add_page()
 
     pdf.set_font("Helvetica", "B", 15)
+    pdf.set_x(pdf.l_margin)
     pdf.cell(
-        0,
+        pdf.epw,
         10,
         "Green Harvest - Farmer Advisory Slip",
         new_x="LMARGIN",
@@ -65,10 +67,12 @@ def build_farmer_slip_pdf(slip_text: str, farmer_name: str = "", village: str = 
     if farmer_name or village:
         pdf.set_font("Helvetica", size=10)
         meta = f"Farmer: {farmer_name}   |   Village: {village}".strip(" |")
+        safe_meta = meta.encode("latin-1", "replace").decode("latin-1")
+        pdf.set_x(pdf.l_margin)
         pdf.cell(
-            0,
+            pdf.epw,
             7,
-            meta.encode("latin-1", "replace").decode("latin-1"),
+            safe_meta,
             new_x="LMARGIN",
             new_y="NEXT",
             align="C",
@@ -78,7 +82,11 @@ def build_farmer_slip_pdf(slip_text: str, farmer_name: str = "", village: str = 
     pdf.set_font("Helvetica", size=10)
     safe_text = slip_text.encode("latin-1", "replace").decode("latin-1")
     for line in safe_text.splitlines():
-        pdf.multi_cell(0, 6, line)
+        pdf.set_x(pdf.l_margin)
+        if not line.strip():
+            pdf.ln(4)
+            continue
+        pdf.multi_cell(pdf.epw, 6, line, new_x="LMARGIN", new_y="NEXT")
 
     out = pdf.output()
     return bytes(out) if isinstance(out, (bytes, bytearray)) else out.encode("latin-1")
