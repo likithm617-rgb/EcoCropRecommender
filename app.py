@@ -50,7 +50,7 @@ EXTRA_GOVT_SCHEMES = [
 
 
 def _ascii_pdf(val: object) -> str:
-    text = str(val or "")
+    text = str(val or "").replace("**", "")
     replacements = {
         "₹": "Rs. ",
         "—": "-",
@@ -1001,7 +1001,7 @@ with tab1:
             "village": farmer_info["village"],
             "mobile": farmer_info["mobile"],
             "land_size": f"{farm_acres} Acres",
-            "crop_en": f"{winner_en['crop_local']} ({best_crop_raw.upper()})",
+            "crop_en": winner_en["crop_local"].title(),
             "soil_match": winner["soil_match"],
             "eco_score": eco_data["sustainability_score"],
             "duration": budget["duration"],
