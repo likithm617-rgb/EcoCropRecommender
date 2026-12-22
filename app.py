@@ -44,49 +44,160 @@ EXTRA_GOVT_SCHEMES = [
         "apply": "agriinfra.dac.gov.in / Lending Bank",
     },
 ]
+import os
 from fpdf import FPDF
 
 
-def build_farmer_slip_pdf(slip_text: str, farmer_name: str = "", village: str = "") -> bytes:
-    pdf = FPDF()
-    pdf.set_margins(15, 15, 15)
-    pdf.set_auto_page_break(auto=True, margin=15)
+def _find_unicode_font() -> str | None:
+    """Look for a bundled or system TTF font capable of Indic/Unicode scripts."""
+    candidates = [
+        "assets/fonts/NotoSansKannada-Regular.ttf",
+        "fonts/NotoSansKannada-Regular.ttf",
+        "NotoSansKannada-Regular.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSansKannada-Regular.ttf",
+        "/usr/share/fonts/opentype/noto/NotoSansKannada-Regular.ttf",
+        "C:/Windows/Fonts/Nirmala.ttf",
+    ]
+    for path in candidates:
+        if os.path.exists(path):
+            return path
+    return None
+
+
+def build_farmer_slip_pdf(
+    slip_text: str = "",
+    farmer_name: str = "",
+    village: str = "",
+    slip_data: dict | None = None,
+) -> bytes:
+    pdf = FPDF(orientation="P", unit="mm", format="A4")
+    pdf.set_margins(14, 14, 14)
+    pdf.set_auto_page_break(auto=True, margin=14)
     pdf.add_page()
 
-    pdf.set_font("Helvetica", "B", 15)
-    pdf.set_x(pdf.l_margin)
-    pdf.cell(
-        pdf.epw,
-        10,
-        "Green Harvest - Farmer Advisory Slip",
-        new_x="LMARGIN",
-        new_y="NEXT",
-        align="C",
-    )
+    font_path = _find_unicode_font()
+    font_family = "Helvetica"
+    if font_path:
+        try:
+            pdf.add_font("IndicFont", "", font_path)
+            pdf.add_font("IndicFont", "B", font_path)
+            font_family = "IndicFont"
+        except Exception:
+            font_family = "Helvetica"
 
-    if farmer_name or village:
-        pdf.set_font("Helvetica", size=10)
-        meta = f"Farmer: {farmer_name}   |   Village: {village}".strip(" |")
-        safe_meta = meta.encode("latin-1", "replace").decode("latin-1")
-        pdf.set_x(pdf.l_margin)
+    def clean(val: str) -> str:
+        s = str(val or "")
+        if font_family == "IndicFont":
+            return s
+        return s.encode("latin-1", "replace").decode("latin-1")
+
+    # Header Banner
+    pdf.set_fill_color(27, 94, 32)
+    pdf.set_text_color(255, 255, 255)
+    pdf.rect(14, 14, pdf.epw, 22, style="F")
+    pdf.set_xy(16, 17)
+    pdf.set_font(font_family, "B", 15)
+    pdf.cell(pdf.epw - 4, 8, clean("GREEN HARVEST - FARMER ADVISORY SLIP"), new_x="LMARGIN", new_y="NEXT", align="C")
+    pdf.set_font(font_family, "", 9.5)
+    pdf.cell(pdf.epw - 4, 6, clean("Crop Recommendation  |  APMC Market Guidance  |  Budget & Care Plan"), new_x="LMARGIN", new_y="NEXT", align="C")
+
+    pdf.ln(5)
+    pdf.set_text_color(31, 58, 38)
+
+    data = slip_data or {}
+    meta_rows = [
+        ("Farmer Name", data.get("farmer_name", farmer_name)),
+        ("Village", data.get("village", village)),
+        ("Mobile", data.get("mobile", "")),
+        ("Land Size", data.get("land_size", "")),
+    ]
+
+    # Farmer Details Card
+    pdf.set_fill_color(232, 245, 233)
+    pdf.set_draw_color(67, 160, 71)
+    card_y = pdf.get_y()
+    pdf.rect(14, card_y, pdf.epw, 24, style="DF")
+    col_w = pdf.epw / 2
+    for idx, (label, value) in enumerate(meta_rows):
+        r, c = divmod(idx, 2)
+        x = 18 + c * col_w
+        y = card_y + 4 + r * 10
+        pdf.set_xy(x, y)
+        pdf.set_font(font_family, "B", 9.5)
+        pdf.write(5, clean(f"{label}: "))
+        pdf.set_font(font_family, "", 9.5)
+        pdf.write(5, clean(value))
+
+    pdf.set_y(card_y + 29)
+
+    if data:
+        # Highlighted Recommendation Strip
+        pdf.set_fill_color(255, 248, 225)
+        pdf.set_draw_color(249, 168, 37)
+        rec_y = pdf.get_y()
+        pdf.rect(14, rec_y, pdf.epw, 16, style="DF")
+        pdf.set_xy(18, rec_y + 4.5)
+        pdf.set_font(font_family, "B", 11)
         pdf.cell(
-            pdf.epw,
+            pdf.epw - 8,
             7,
-            safe_meta,
-            new_x="LMARGIN",
-            new_y="NEXT",
-            align="C",
+            clean(
+                f"Recommended Crop: {data.get('crop_local', '')} ({data.get('crop_raw', '')})   |   "
+                f"Match: {data.get('soil_match', '')}%   |   Eco Score: {data.get('eco_score', '')}/100"
+            ),
         )
-    pdf.ln(3)
+        pdf.set_y(rec_y + 22)
 
-    pdf.set_font("Helvetica", size=10)
-    safe_text = slip_text.encode("latin-1", "replace").decode("latin-1")
-    for line in safe_text.splitlines():
-        pdf.set_x(pdf.l_margin)
-        if not line.strip():
-            pdf.ln(4)
-            continue
-        pdf.multi_cell(pdf.epw, 6, line, new_x="LMARGIN", new_y="NEXT")
+        # Market & Budget Table
+        pdf.set_font(font_family, "B", 11)
+        pdf.set_text_color(27, 94, 32)
+        pdf.cell(pdf.epw, 7, clean("Market Price & Acreage Budget"), new_x="LMARGIN", new_y="NEXT")
+
+        table_rows = [
+            ("Crop Duration", data.get("duration", "")),
+            ("Current APMC Mandi Rate", data.get("mandi_price", "")),
+            ("Govt Support Price (MSP)", data.get("msp_price", "")),
+            ("Fair Selling Advice", data.get("sell_tip", "")),
+            ("Total Seeds Needed", data.get("seed_kg", "")),
+            ("Organic Compost Bags", data.get("compost_bags", "")),
+            ("Est. Cultivation Cost", data.get("total_cost", "")),
+            ("Est. Net Profit In Hand", data.get("net_profit", "")),
+        ]
+
+        pdf.set_text_color(31, 58, 38)
+        pdf.set_draw_color(180, 210, 185)
+        for i, (k, v) in enumerate(table_rows):
+            fill = i % 2 == 0
+            if fill:
+                pdf.set_fill_color(248, 252, 248)
+            y_before = pdf.get_y()
+            pdf.set_font(font_family, "B", 9.5)
+            pdf.set_xy(14, y_before)
+            pdf.cell(62, 8, clean(k), border=1, fill=fill)
+            pdf.set_font(font_family, "", 9.5)
+            pdf.multi_cell(pdf.epw - 62, 8, clean(v), border=1, fill=fill, new_x="LMARGIN", new_y="NEXT")
+
+        pdf.ln(5)
+
+        # Organic & Water Care
+        pdf.set_font(font_family, "B", 11)
+        pdf.set_text_color(27, 94, 32)
+        pdf.cell(pdf.epw, 7, clean("Organic & Water Care"), new_x="LMARGIN", new_y="NEXT")
+        pdf.set_text_color(31, 58, 38)
+        pdf.set_font(font_family, "", 9.5)
+        for tip in (data.get("irrigation_tip", ""), data.get("rotation", "")):
+            if tip:
+                pdf.set_x(16)
+                pdf.multi_cell(pdf.epw - 4, 6, clean(f"• {tip}"), new_x="LMARGIN", new_y="NEXT")
+    else:
+        # Fallback if only plain text is passed
+        pdf.set_font(font_family, "", 9.5)
+        for raw_line in slip_text.splitlines():
+            stripped = raw_line.strip()
+            if not stripped or set(stripped) <= {"=", "-"}:
+                continue
+            pdf.set_x(14)
+            pdf.multi_cell(pdf.epw, 6, clean(stripped), new_x="LMARGIN", new_y="NEXT")
 
     out = pdf.output()
     return bytes(out) if isinstance(out, (bytes, bytearray)) else out.encode("latin-1")
@@ -888,37 +999,35 @@ with tab1:
         st.dataframe(stages_df, width="stretch", hide_index=True)
 
         # Downloadable Farmer Advisory Slip (PDF)
-        slip_text = f"""====================================================
-GREEN HARVEST FARMER ADVISORY SLIP
-====================================================
-Farmer Name : {farmer_info['name']}
-Village     : {farmer_info['village']}
-Mobile      : {farmer_info['mobile']}
-Land Size   : {farm_acres} Acres
-----------------------------------------------------
-Recommended Crop : {best_crop_local} ({best_crop_raw.upper()})
-Soil Match       : {winner['soil_match']}%
-Eco-Care Score   : {eco_data['sustainability_score']} / 100
-Crop Duration    : {budget['duration']}
-----------------------------------------------------
-MARKET PRICE & ACREAGE BUDGET:
-- Current APMC Mandi Rate : Rs. {winner['mandi_price']:,} / Quintal
-- Govt Support Price (MSP): Rs. {winner['msp_price']:,} / Quintal
-- Fair Selling Advice     : {winner['sell_tip']}
-- Total Seeds ({farm_acres} Acres) : {budget['seed_kg']} kg
-- Organic Compost Bags    : {budget['compost_bags']} bags
-- Est. Cultivation Cost   : Rs. {budget['total_cost']:,}
-- Est. Net Profit In Hand : Rs. {budget['net_profit']:,}
-----------------------------------------------------
-ORGANIC & WATER CARE:
-- {eco_data['irrigation_tip']}
-- {eco_data['rotation']}
-====================================================
-"""
+        slip_data = {
+            "farmer_name": farmer_info["name"],
+            "village": farmer_info["village"],
+            "mobile": farmer_info["mobile"],
+            "land_size": f"{farm_acres} Acres",
+            "crop_local": best_crop_local,
+            "crop_raw": best_crop_raw.upper(),
+            "soil_match": winner["soil_match"],
+            "eco_score": eco_data["sustainability_score"],
+            "duration": budget["duration"],
+            "mandi_price": f"Rs. {winner['mandi_price']:,} / Quintal",
+            "msp_price": f"Rs. {winner['msp_price']:,} / Quintal",
+            "sell_tip": winner["sell_tip"],
+            "seed_kg": f"{budget['seed_kg']} kg",
+            "compost_bags": f"{budget['compost_bags']} bags",
+            "total_cost": f"Rs. {budget['total_cost']:,}",
+            "net_profit": f"Rs. {budget['net_profit']:,}",
+            "irrigation_tip": eco_data["irrigation_tip"],
+            "rotation": eco_data["rotation"],
+        }
+        slip_text = (
+            f"Farmer: {farmer_info['name']} | Village: {farmer_info['village']} | "
+            f"Crop: {best_crop_raw.upper()} | Net Profit: Rs. {budget['net_profit']:,}"
+        )
         pdf_bytes = build_farmer_slip_pdf(
-            slip_text,
+            slip_text=slip_text,
             farmer_name=farmer_info["name"],
             village=farmer_info["village"],
+            slip_data=slip_data,
         )
         safe_name = "".join(
             ch if ch.isalnum() or ch in ("_", "-") else "_"
@@ -931,7 +1040,6 @@ ORGANIC & WATER CARE:
             mime="application/pdf",
             width="stretch",
         )
-
 # ------------------------------------------------------------------------------
 # TAB 2: LEAF BACTERIA & INFECTION IDENTIFIER
 # ------------------------------------------------------------------------------
